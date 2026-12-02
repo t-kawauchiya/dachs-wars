@@ -60,13 +60,13 @@ export type Action =
 
 /** 1つの手で起きたことを、起きた順に並べる。画面はこれを順に演出する */
 export type GameEvent =
-  /** path は弾の軌道、landed は落ちた列 */
+  /** path は弾の軌道、landed は落ちた列。ステージの外に出て餌がなくなったときは null */
   | {
       readonly type: "shot";
       readonly player: PlayerId;
       readonly food: FoodKind;
       readonly path: readonly Point[];
-      readonly landed: number;
+      readonly landed: number | null;
     }
   /** height は置いたあとの高さ */
   | { readonly type: "stepPlaced"; readonly column: number; readonly height: number }

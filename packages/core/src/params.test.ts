@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   CANNONS,
   FOODS,
+  GRAVITY,
   LEGS,
   MAX_HEIGHT,
   MAX_STEP_DIFF,
   STAGE_HEIGHTS,
+  TICK,
   TURN_LIMIT,
 } from "./params";
 
@@ -38,6 +40,12 @@ describe("params", () => {
       const next = STAGE_HEIGHTS[i + 1];
       if (next !== undefined) expect(Math.abs(next - h)).toBeLessThanOrEqual(MAX_STEP_DIFF);
     });
+  });
+
+  it("全力で撃っても、弾は1コマで1列より多く進まない（壁をすり抜けないため）", () => {
+    for (const food of Object.values(FOODS)) {
+      expect(Math.sqrt(food.range * GRAVITY) * TICK).toBeLessThan(1);
+    }
   });
 
   it("飛距離はジャーキー > チーズ > さつまいも", () => {

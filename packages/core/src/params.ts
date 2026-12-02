@@ -39,5 +39,14 @@ export const FULLNESS_MAX = 100;
 /** 腰の最大値。0になると負け（仮） */
 export const BACK_MAX = 100;
 
-/** ステージの列の数（仮） */
-export const COLUMNS = 20;
+/**
+ * 最初の地形。列ごとの高さ（段）を左から並べる（仮）。
+ * 真ん中に低い丘がある左右対称の形で、1ターン目から丘を越えさせて腰を狙える。
+ */
+export const STAGE_HEIGHTS = [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0] as const;
+
+/** ステージの列の数 */
+export const COLUMNS = STAGE_HEIGHTS.length;
+
+/** 1つのマスに積める高さの上限（段）。画面に収めるため（仮） */
+export const MAX_HEIGHT = 6;

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CANNONS, FOODS, LEGS, MAX_STEP_DIFF, TURN_LIMIT } from "./params";
+import {
+  CANNONS,
+  FOODS,
+  LEGS,
+  MAX_HEIGHT,
+  MAX_STEP_DIFF,
+  STAGE_HEIGHTS,
+  TURN_LIMIT,
+} from "./params";
 
 // docs/game-design.md の決定に合っているかを確かめる。仮の値は、大小の順番だけを確かめる。
 describe("params", () => {
@@ -17,6 +25,19 @@ describe("params", () => {
 
   it("ターン上限は15", () => {
     expect(TURN_LIMIT).toBe(15);
+  });
+
+  it("最初の地形は左右対称", () => {
+    expect([...STAGE_HEIGHTS].reverse()).toEqual([...STAGE_HEIGHTS]);
+  });
+
+  it("最初の地形は、隣との高低差が2段以内で、高さが0から上限まで", () => {
+    STAGE_HEIGHTS.forEach((h, i) => {
+      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeLessThanOrEqual(MAX_HEIGHT);
+      const next = STAGE_HEIGHTS[i + 1];
+      if (next !== undefined) expect(Math.abs(next - h)).toBeLessThanOrEqual(MAX_STEP_DIFF);
+    });
   });
 
   it("飛距離はジャーキー > チーズ > さつまいも", () => {

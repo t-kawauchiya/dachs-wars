@@ -2,7 +2,7 @@
 // 決まりは docs/game-design.md にある。「仮」と書いた値は、遊んでみて8〜12ターンで決着するように調整する。
 
 export type FoodParams = {
-  /** 飛距離 */
+  /** 飛距離。平らな地面で、全力で45度に撃ったときに何列先まで飛ぶか */
   range: number;
   /** におい（何マス先の犬まで気づかせるか） */
   scent: number;
@@ -14,9 +14,9 @@ export type FoodParams = {
 
 // 値はすべて仮。大小の順番だけを game-design.md の「食べ物の種類（v1）」に合わせている。
 export const FOODS = {
-  jerky: { range: 6, scent: 2, bite: 1, fullness: 10 },
-  cheese: { range: 4, scent: 5, bite: 3, fullness: 5 },
-  sweetPotato: { range: 2, scent: 3, bite: 2, fullness: 20 },
+  jerky: { range: 14, scent: 2, bite: 1, fullness: 10 },
+  cheese: { range: 10, scent: 5, bite: 3, fullness: 5 },
+  sweetPotato: { range: 6, scent: 3, bite: 2, fullness: 20 },
 } as const satisfies Record<string, FoodParams>;
 
 export type FoodKind = keyof typeof FOODS;
@@ -50,3 +50,12 @@ export const COLUMNS = STAGE_HEIGHTS.length;
 
 /** 1つのマスに積める高さの上限（段）。画面に収めるため（仮） */
 export const MAX_HEIGHT = 6;
+
+/** 重力（段/秒²）。弾道の計算に使う */
+export const GRAVITY = 10;
+
+/** 弾道を計算する1コマの時間（秒）。1コマで弾が1列より多く進まない長さにする */
+export const TICK = 1 / 30;
+
+/** 砲台の高さ（段）。弾は犬のいる列の真ん中の、地面からこの高さから飛び出す（仮） */
+export const CANNON_HEIGHT = 1;

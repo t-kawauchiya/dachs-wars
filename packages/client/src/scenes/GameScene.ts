@@ -54,6 +54,8 @@ export class GameScene extends Phaser.Scene {
   private texts: Phaser.GameObjects.Text[] = [];
   private aimGraphics!: Phaser.GameObjects.Graphics;
   private message!: Phaser.GameObjects.Text;
+  /** メッセージを消すタイマー。新しいメッセージを出すときに作り直す */
+  private hideTimer: Phaser.Time.TimerEvent | undefined;
   /** 手番のプレイヤーが選んでいる砲台 */
   private cannon = 0;
   /** 押し始めた位置と、それが手番の犬の上だったか */
@@ -102,7 +104,10 @@ export class GameScene extends Phaser.Scene {
 
   private onMove(pointer: Phaser.Input.Pointer): void {
     this.aimGraphics.clear();
-    if (this.press?.onDog !== true || !pointer.isDown) return;
+    // 決着のあとは撃てないので、照準の線を出さない（離せば、できない理由を出す）
+    if (this.press?.onDog !== true || !pointer.isDown || this.state.outcome.kind !== "ongoing") {
+      return;
+    }
     // 撃つ向きと強さを、手番の犬から伸びる線で見せる
     const aim = aimFromDrag(this.press, pointer);
     const dog = this.state.dogs[this.state.turn];
@@ -142,7 +147,8 @@ export class GameScene extends Phaser.Scene {
 
   private showMessage(text: string): void {
     this.message.setText(text).setVisible(true);
-    this.time.delayedCall(1500, () => this.message.setVisible(false));
+    this.hideTimer?.remove();
+    this.hideTimer = this.time.delayedCall(1500, () => this.message.setVisible(false));
   }
 
   /** 状態を描き直す */

@@ -162,12 +162,15 @@ export class GameScene extends Phaser.Scene {
     this.busy = true;
     // 演出のあいだは砲台のボタンを消す
     this.render(this.state);
-    for (const event of result.events) await this.play(event);
-    // 演出の途中の画面は推測なので、最後は step が返した状態で描き直す
-    this.dogPositions = [undefined, undefined];
-    this.hurt = [false, false];
-    this.render(result.state);
-    this.busy = false;
+    try {
+      for (const event of result.events) await this.play(event);
+    } finally {
+      // 最後は step が返した状態で描き直す。busy を先に戻すのは、砲台のボタンを描くため
+      this.dogPositions = [undefined, undefined];
+      this.hurt = [false, false];
+      this.busy = false;
+      this.render(result.state);
+    }
   }
 
   /** イベントを1つ演出する。画面の状態は、イベントに書かれた値だけで進める */
@@ -244,7 +247,8 @@ export class GameScene extends Phaser.Scene {
         const dog = view.dogs[event.player];
         const index = view.foods.findIndex((f) => f.column === dog.column && f.kind === event.food);
         const foods = view.foods.filter((_, i) => i !== index);
-        this.floatText(event.player, `満腹 +${event.fullness - dog.fullness}`, "#2b7a2b");
+        const gained = event.fullness - dog.fullness;
+        if (gained > 0) this.floatText(event.player, `満腹 +${gained}`, "#2b7a2b");
         this.render({ ...this.withDog(view, event.player, { fullness: event.fullness }), foods });
         await this.wait(400);
         return;

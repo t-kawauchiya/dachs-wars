@@ -219,8 +219,10 @@ export class GameScene extends Phaser.Scene {
         const dog = dogs[player];
         const fromX = columnCenterX(dog.column);
         const ground = groundTopY(this.state.heights[dog.column] ?? 0);
-        const toX = player === 0 ? -80 : GAME_WIDTH + 80;
-        const signX = player === 0 ? 70 : GAME_WIDTH - 70;
+        // 近いほうの端へ退場する
+        const toLeft = fromX < GAME_WIDTH / 2;
+        const toX = toLeft ? -80 : GAME_WIDTH + 80;
+        const signX = toLeft ? 70 : GAME_WIDTH - 70;
         this.add.rectangle(signX, 200, 120, 90, 0xffffff).setStrokeStyle(4, 0x6b4226).setDepth(4);
         this.add
           .text(signX, 200, "整体院", {

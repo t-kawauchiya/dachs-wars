@@ -15,7 +15,8 @@ import type { MatchSetup } from "../build";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config";
 import { aimFromDrag, columnAt, FULL_DRAG } from "../input";
 import { CELL, columnCenterX, GROUND_Y, groundTopY, toScreen } from "../layout";
-import { FOOD_NAMES } from "../ui";
+import { resultOf } from "../result";
+import { button, FOOD_NAMES } from "../ui";
 
 /** 餌の色（仮の図形） */
 const FOOD_COLORS: Record<FoodKind, number> = {
@@ -72,6 +73,8 @@ export class GameScene extends Phaser.Scene {
   private shotGraphics!: Phaser.GameObjects.Graphics;
   private setup!: MatchSetup;
   private playerNames: readonly [string, string] = ["プレイヤー1", "プレイヤー2"];
+  /** 決着の画面を出したら true。盤面の操作を受け付けない */
+  private resultShown = false;
 
   constructor() {
     super("game");
@@ -89,7 +92,13 @@ export class GameScene extends Phaser.Scene {
     this.graphics = this.add.graphics();
     this.aimGraphics = this.add.graphics();
     this.shotGraphics = this.add.graphics();
+    // もう一度遊ぶときは同じシーンを作り直すので、前の試合の値をここで戻す
     this.busy = false;
+    this.resultShown = false;
+    this.cannon = 0;
+    this.press = undefined;
+    this.texts = [];
+    this.hideTimer = undefined;
     this.dogPositions = [undefined, undefined];
     this.hurt = [false, false];
     this.asleep = [false, false];
@@ -132,7 +141,7 @@ export class GameScene extends Phaser.Scene {
 
   private onDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
     // 演出のあいだと、砲台のボタンを押したときは、盤面の操作にしない
-    if (this.busy || this.isCpuTurn() || over.length > 0) return;
+    if (this.busy || this.resultShown || this.isCpuTurn() || over.length > 0) return;
     const dog = this.state.dogs[this.state.turn];
     const dogX = columnCenterX(dog.column);
     const dogY = groundTopY(this.state.heights[dog.column] ?? 0) - 25;
@@ -192,7 +201,101 @@ export class GameScene extends Phaser.Scene {
       this.busy = false;
       this.render(result.state);
     }
-    await this.playCpu();
+    if (result.state.outcome.kind === "ongoing") await this.playCpu();
+    else await this.showResult();
+  }
+
+  /** 決着の画面。負けた犬と勝った犬の演出をしてから、次に何をするかを選ばせる */
+  private async showResult(): Promise<void> {
+    const { outcome, dogs } = this.state;
+    if (outcome.kind === "ongoing") return;
+    this.resultShown = true;
+    const result = resultOf(outcome, dogs, this.playerNames);
+
+    // 腰で負けた犬は、痛がりながら画面の端の整体院へ歩いて退場する
+    const exits = result.losses
+      .filter((loss) => loss.reason === "back")
+      .map(async ({ player }) => {
+        const dog = dogs[player];
+        const fromX = columnCenterX(dog.column);
+        const ground = groundTopY(this.state.heights[dog.column] ?? 0);
+        // 近いほうの端へ退場する
+        const toLeft = fromX < GAME_WIDTH / 2;
+        const toX = toLeft ? -80 : GAME_WIDTH + 80;
+        const signX = toLeft ? 70 : GAME_WIDTH - 70;
+        this.add.rectangle(signX, 200, 120, 90, 0xffffff).setStrokeStyle(4, 0x6b4226).setDepth(4);
+        this.add
+          .text(signX, 200, "整体院", {
+            fontFamily: "sans-serif",
+            fontSize: "28px",
+            color: "#6b4226",
+          })
+          .setOrigin(0.5)
+          .setDepth(4);
+        this.hurt[player] = true;
+        await this.animate(1600, (t) => {
+          this.dogPositions[player] = {
+            x: fromX + (toX - fromX) * t,
+            ground: ground - Math.abs(Math.sin(t * Math.PI * 6)) * 6,
+          };
+          this.render(this.state);
+        });
+      });
+    await Promise.all(exits);
+
+    // 勝った犬は、褒められて跳ねる
+    const { winner } = result;
+    if (winner !== undefined) {
+      const dog = dogs[winner];
+      const x = columnCenterX(dog.column);
+      const ground = groundTopY(this.state.heights[dog.column] ?? 0);
+      this.add
+        .text(x, ground - 110, "えらいぞ！", {
+          fontFamily: "sans-serif",
+          fontSize: "28px",
+          color: "#d6457a",
+          fontStyle: "bold",
+        })
+        .setOrigin(0.5)
+        .setDepth(5);
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: 450,
+        repeat: -1,
+        onUpdate: (tween) => {
+          const t = tween.getValue() ?? 0;
+          this.dogPositions[winner] = { x, ground: ground - Math.sin(t * Math.PI) * 24 };
+          this.render(this.state);
+        },
+      });
+    }
+
+    this.add.rectangle(GAME_WIDTH / 2, 250, 760, 260, 0xffffff, 0.92).setDepth(20);
+    this.add
+      .text(GAME_WIDTH / 2, 160, result.title, {
+        fontFamily: "sans-serif",
+        fontSize: "48px",
+        color: "#2b1d14",
+        fontStyle: "bold",
+      })
+      .setOrigin(0.5)
+      .setDepth(21);
+    this.add
+      .text(GAME_WIDTH / 2, 240, result.details.join("\n"), {
+        fontFamily: "sans-serif",
+        fontSize: "24px",
+        color: "#4a3426",
+        align: "center",
+      })
+      .setOrigin(0.5)
+      .setDepth(21);
+    button(this, GAME_WIDTH / 2 - 180, 330, "同じ組み立てでもう一度", () =>
+      this.scene.restart(this.setup),
+    ).setDepth(21);
+    button(this, GAME_WIDTH / 2 + 190, 330, "タイトルへ", () => this.scene.start("title")).setDepth(
+      21,
+    );
   }
 
   /** イベントを1つ演出する。画面の状態は、イベントに書かれた値だけで進める */

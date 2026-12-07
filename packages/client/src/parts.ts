@@ -12,7 +12,7 @@ const RAW = import.meta.glob<string>("./assets/parts/*.svg", {
 /** プレイヤーごとの毛の色。0番目の色で SVG を描いてある */
 export const PALETTES = [
   { fur: "#a8602e", dark: "#6e3a17" },
-  { fur: "#3b2b24", dark: "#1f150f" },
+  { fur: "#5c4437", dark: "#33241b" },
 ] as const;
 
 /** SVG を何倍の大きさで画像にするか。拡大しても、ぼやけないようにする */
@@ -47,7 +47,8 @@ export function partTextures(): { key: string; uri: string }[] {
   return Object.entries(PARTS).flatMap(([name, svg]) =>
     ([0, 1] as const).map((player) => ({
       key: partKey(player, name),
-      uri: `data:image/svg+xml;base64,${btoa(partSvg(svg, player))}`,
+      // 日本語などが入っても読めるように、base64 ではなく URL エンコードにする
+      uri: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(partSvg(svg, player))}`,
     })),
   );
 }

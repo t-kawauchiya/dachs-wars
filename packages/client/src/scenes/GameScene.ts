@@ -89,7 +89,8 @@ export class GameScene extends Phaser.Scene {
     const result = newGame(Math.floor(Math.random() * 0x7fffffff), this.setup.builds);
     if (!result.ok) throw new Error(result.reason);
     this.graphics = this.add.graphics();
-    this.aimGraphics = this.add.graphics();
+    // 照準の線は犬の絵（depth 2）より上に描く
+    this.aimGraphics = this.add.graphics().setDepth(2.5);
     this.dogViews = [
       new DogView(this, this.setup.builds[0], 0),
       new DogView(this, this.setup.builds[1], 1),

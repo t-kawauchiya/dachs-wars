@@ -45,6 +45,6 @@ describe("partTextures", () => {
     const textures = partTextures();
     expect(textures).toHaveLength(Object.keys(PARTS).length * 2);
     expect(textures.map((t) => t.key)).toContain(partKey(1, "body"));
-    expect(textures.every((t) => t.uri.startsWith("data:image/svg+xml;base64,"))).toBe(true);
+    expect(textures.every((t) => t.uri.startsWith("data:image/svg+xml;charset=utf-8,"))).toBe(true);
   });
 });

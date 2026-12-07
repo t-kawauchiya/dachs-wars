@@ -74,3 +74,6 @@ export const FULLNESS_PER_WEIGHT = 10;
 
 /** 段差を1段登ったときの腰のダメージは、体重 × この値 ÷ 足の本数（切り捨て）（仮） */
 export const CLIMB_DAMAGE = 4;
+
+/** 試合の始めに犬がいる列。プレイヤー0は左端から、プレイヤー1は右端から3列目（仮） */
+export const START_COLUMNS = [2, COLUMNS - 3] as const;

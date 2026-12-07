@@ -9,6 +9,7 @@ import {
   toCannons,
 } from "../build";
 import { GAME_WIDTH } from "../config";
+import { DogView } from "../dogView";
 import { button, FOOD_NAMES } from "../ui";
 
 const TEXT = { fontFamily: "sans-serif", fontSize: "24px", color: "#2b1d14" } as const;
@@ -102,6 +103,12 @@ export class BuildScene extends Phaser.Scene {
         ),
       );
     });
+
+    // 選んだ組み立ての犬を見せる
+    const preview = new DogView(this, build, player === 0 ? 0 : 1);
+    preview.place(1040, 600, 1);
+    preview.container.setScale(1.6);
+    add(preview.container);
 
     add(button(this, GAME_WIDTH / 2, 660, "これで決める", () => this.decide(build)));
   }

@@ -1,12 +1,20 @@
 import Phaser from "phaser";
 import type { Mode } from "../build";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config";
+import { partTextures } from "../parts";
 import { button } from "../ui";
 
 // タイトル画面。CPU 戦か2人対戦かを選んで、組み立て画面へ進む
 export class TitleScene extends Phaser.Scene {
   constructor() {
     super("title");
+  }
+
+  /** 絵のパーツは、最初の画面でまとめて読み込む。ほかの画面はこれを使う */
+  preload(): void {
+    for (const { key, uri } of partTextures()) {
+      if (!this.textures.exists(key)) this.load.image(key, uri);
+    }
   }
 
   create(): void {

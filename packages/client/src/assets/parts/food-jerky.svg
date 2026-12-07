@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="18" viewBox="0 0 28 18">
+  <title>dachs part: food-jerky</title>
+  <g transform="rotate(-18 14 9)">
+    <rect x="2" y="5" width="24" height="9" rx="3" fill="#8b3a1a" stroke="#000" stroke-opacity="0.35"/>
+    <path d="M6 8 L22 8 M7 11 L20 11" stroke="#b25a32" stroke-width="1.2"/>
+  </g>
+</svg>

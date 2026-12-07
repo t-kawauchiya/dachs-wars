@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="36" viewBox="0 0 120 36">
+  <title>dachs part: body</title>
+  <rect x="0" y="0" width="120" height="36" rx="18" fill="#a8602e"/>
+  <rect x="14" y="24" width="92" height="7" rx="3.5" fill="#000" opacity="0.12"/>
+  <rect x="14" y="5" width="92" height="5" rx="2.5" fill="#fff" opacity="0.18"/>
+</svg>

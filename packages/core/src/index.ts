@@ -3,6 +3,7 @@
 export * from "./ballistics";
 export * from "./eating";
 export * from "./movement";
+export * from "./outcome";
 export * from "./params";
 export { createRng, type Rng } from "./rng";
 export * from "./terrain";

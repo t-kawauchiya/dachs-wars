@@ -62,13 +62,14 @@ export function stepDamage(dog: Dog, from: number, to: number): number {
 
 /**
  * player の犬を、気づいた餌に向かって動かす。1マス進むごとに moved を返し、腰にダメージがあれば
- * backDamaged を続けて返す。餌を通り越さない。腰が0になったら、そこで止まる。気づいた餌がなければ動かない
+ * backDamaged を続けて返す。餌を通り越さない。腰が0になったら、そこで止まる。気づいた餌がなければ動かない。
+ * food を渡すと、気づいた餌を探さずにその餌へ向かう（その餌がもう食べられていても、その列へ向かう）
  */
 export function moveDog(
   state: GameState,
   player: PlayerId,
+  food: Food | undefined = targetFood(state, player),
 ): { readonly state: GameState; readonly events: readonly GameEvent[] } {
-  const food = targetFood(state, player);
   if (food === undefined) return { state, events: [] };
 
   let dog = state.dogs[player];

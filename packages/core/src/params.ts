@@ -59,3 +59,18 @@ export const TICK = 1 / 30;
 
 /** 砲台の高さ（段）。弾は犬のいる列の真ん中の、地面からこの高さから飛び出す（仮） */
 export const CANNON_HEIGHT = 1;
+
+/** 足による移動の補正。足が LEGS.min より何本多いかをこの数で割った分（切り捨て）だけ、1ターンに多く進む（仮） */
+export const LEGS_PER_EXTRA_MOVE = 3;
+
+/** 体重の基本（仮） */
+export const BASE_WEIGHT = 10;
+
+/** 砲台1門の重さ（仮） */
+export const CANNON_WEIGHT = 3;
+
+/** 満腹がこの値だけ増えるごとに、体重が1増える（仮） */
+export const FULLNESS_PER_WEIGHT = 10;
+
+/** 段差を1段登ったときの腰のダメージは、体重 × この値 ÷ 足の本数（切り捨て）（仮） */
+export const CLIMB_DAMAGE = 4;

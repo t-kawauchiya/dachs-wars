@@ -1,5 +1,6 @@
 import {
   type Action,
+  chooseAction,
   type Dog,
   type FoodKind,
   type GameEvent,
@@ -10,21 +11,17 @@ import {
   TURN_LIMIT,
 } from "@dachs/core";
 import Phaser from "phaser";
+import type { MatchSetup } from "../build";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config";
 import { aimFromDrag, columnAt, FULL_DRAG } from "../input";
 import { CELL, columnCenterX, GROUND_Y, groundTopY, toScreen } from "../layout";
+import { FOOD_NAMES } from "../ui";
 
 /** 餌の色（仮の図形） */
 const FOOD_COLORS: Record<FoodKind, number> = {
   jerky: 0x8b3a1a,
   cheese: 0xf2c94c,
   sweetPotato: 0x9b51e0,
-};
-
-const FOOD_NAMES: Record<FoodKind, string> = {
-  jerky: "ジャーキー",
-  cheese: "チーズ",
-  sweetPotato: "さつまいも",
 };
 
 /** できないアクションの理由を、画面に出す言葉にする */
@@ -50,7 +47,8 @@ const DOG_COLORS = [0xc0712f, 0x6b4226] as const;
 const HURT_COLOR = 0xd64545;
 
 const LOSE_REASONS = { back: "腰を痛めた", full: "満腹で寝た", timeout: "ターン切れ" } as const;
-const PLAYER_NAMES = ["プレイヤー1", "プレイヤー2"] as const;
+/** CPU の手を打つ前に待つ時間（ms）。何をするか見えるように、少し間を置く */
+const CPU_DELAY = 600;
 
 /** 試合の画面。状態を受け取って描き直すだけで、状態の中身は変えない */
 export class GameScene extends Phaser.Scene {
@@ -72,17 +70,21 @@ export class GameScene extends Phaser.Scene {
   private hurt = [false, false];
   private asleep = [false, false];
   private shotGraphics!: Phaser.GameObjects.Graphics;
+  private setup!: MatchSetup;
+  private playerNames: readonly [string, string] = ["プレイヤー1", "プレイヤー2"];
 
   constructor() {
     super("game");
   }
 
+  init(setup: MatchSetup): void {
+    this.setup = setup;
+    this.playerNames = setup.mode === "cpu" ? ["あなた", "CPU"] : ["プレイヤー1", "プレイヤー2"];
+  }
+
   create(): void {
-    // 組み立ては仮に固定する（組み立て画面は #36）
-    const result = newGame(Date.now(), [
-      { legs: 4, cannons: ["cheese", "jerky"] },
-      { legs: 6, cannons: ["sweetPotato", "cheese", "jerky"] },
-    ]);
+    // 先攻を決める乱数のシードは、試合ごとに変える
+    const result = newGame(Math.floor(Math.random() * 0x7fffffff), this.setup.builds);
     if (!result.ok) throw new Error(result.reason);
     this.graphics = this.add.graphics();
     this.aimGraphics = this.add.graphics();
@@ -107,11 +109,30 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerdown", this.onDown, this);
     this.input.on("pointermove", this.onMove, this);
     this.input.on("pointerup", this.onUp, this);
+    void this.playCpu();
+  }
+
+  /** CPU 戦で、CPU の手番か */
+  private isCpuTurn(): boolean {
+    return (
+      this.setup.mode === "cpu" && this.state.turn === 1 && this.state.outcome.kind === "ongoing"
+    );
+  }
+
+  /** CPU の手番なら、少し待ってから chooseAction の手を、人の手と同じように進める */
+  private async playCpu(): Promise<void> {
+    if (!this.isCpuTurn()) return;
+    this.busy = true;
+    this.render(this.state);
+    await this.wait(CPU_DELAY);
+    this.busy = false;
+    const action = chooseAction(this.state);
+    if (action !== undefined) await this.act(action);
   }
 
   private onDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
     // 演出のあいだと、砲台のボタンを押したときは、盤面の操作にしない
-    if (this.busy || over.length > 0) return;
+    if (this.busy || this.isCpuTurn() || over.length > 0) return;
     const dog = this.state.dogs[this.state.turn];
     const dogX = columnCenterX(dog.column);
     const dogY = groundTopY(this.state.heights[dog.column] ?? 0) - 25;
@@ -171,6 +192,7 @@ export class GameScene extends Phaser.Scene {
       this.busy = false;
       this.render(result.state);
     }
+    await this.playCpu();
   }
 
   /** イベントを1つ演出する。画面の状態は、イベントに書かれた値だけで進める */
@@ -393,18 +415,18 @@ export class GameScene extends Phaser.Scene {
     const style = { fontFamily: "sans-serif", fontSize: "22px", color: "#2b1d14" };
     this.state.dogs.forEach((dog, player) => {
       const x = player === 0 ? 24 : GAME_WIDTH - 24;
-      const label = `${PLAYER_NAMES[player as 0 | 1]}\n腰 ${dog.back}　満腹 ${dog.fullness}`;
+      const label = `${this.playerNames[player as 0 | 1]}\n腰 ${dog.back}　満腹 ${dog.fullness}`;
       this.texts.push(this.add.text(x, 20, label, style).setOrigin(player === 0 ? 0 : 1, 0));
     });
     const { outcome } = this.state;
     const turn =
       outcome.kind === "ongoing"
-        ? `${this.state.turnCount} / ${TURN_LIMIT} ターン　${PLAYER_NAMES[this.state.turn]}の番`
+        ? `${this.state.turnCount} / ${TURN_LIMIT} ターン　${this.playerNames[this.state.turn]}の番`
         : outcome.kind === "draw"
           ? "決着　引き分け"
-          : `決着　${PLAYER_NAMES[outcome.winner]}の勝ち（${PLAYER_NAMES[outcome.winner === 0 ? 1 : 0]}が${LOSE_REASONS[outcome.reason]}）`;
+          : `決着　${this.playerNames[outcome.winner]}の勝ち（${this.playerNames[outcome.winner === 0 ? 1 : 0]}が${LOSE_REASONS[outcome.reason]}）`;
     this.texts.push(this.add.text(GAME_WIDTH / 2, 20, turn, style).setOrigin(0.5, 0));
-    if (outcome.kind === "ongoing" && !this.busy) this.drawCannonButtons();
+    if (outcome.kind === "ongoing" && !this.busy && !this.isCpuTurn()) this.drawCannonButtons();
   }
 
   /** 手番のプレイヤーの砲台を選ぶボタン。1門だけなら出さない */

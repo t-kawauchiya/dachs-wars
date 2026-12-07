@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "./config";
 import { BuildScene } from "./scenes/BuildScene";
 import { GameScene } from "./scenes/GameScene";
+import { RotateScene } from "./scenes/RotateScene";
 import { TitleScene } from "./scenes/TitleScene";
 
 const game = new Phaser.Game({
@@ -14,7 +15,8 @@ const game = new Phaser.Game({
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [TitleScene, BuildScene, GameScene],
+  // RotateScene は最後に置き、いつもほかのシーンの上に重ねる
+  scene: [TitleScene, BuildScene, GameScene, RotateScene],
 });
 
 // 開発中だけ、画面の確かめのためにブラウザのコンソールから触れるようにする

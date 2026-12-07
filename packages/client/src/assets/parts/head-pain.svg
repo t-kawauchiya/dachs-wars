@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="56" viewBox="0 0 66 56">
+  <title>dachs part: head-pain</title>
+  <ellipse cx="13" cy="34" rx="8" ry="16" transform="rotate(14 13 34)" fill="#6e3a17"/>
+  <circle cx="24" cy="26" r="18" fill="#a8602e"/>
+  <ellipse cx="45" cy="33" rx="15" ry="10" fill="#a8602e"/>
+  <circle cx="58" cy="30" r="4.5" fill="#1a1210"/>
+  <ellipse cx="17" cy="36" rx="7" ry="14" transform="rotate(14 17 36)" fill="#6e3a17"/>
+  <path d="M29 15 L36 19.5 L29 24" fill="none" stroke="#1a1210" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M38 40 Q45 36 52 40" fill="none" stroke="#1a1210" stroke-width="2" stroke-linecap="round"/>
+  <path d="M52 2 Q57 9 52 12 Q47 9 52 2 Z" fill="#6fb3e0"/>
+</svg>

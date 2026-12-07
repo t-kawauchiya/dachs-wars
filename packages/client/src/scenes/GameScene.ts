@@ -2,7 +2,6 @@ import {
   type Action,
   chooseAction,
   type Dog,
-  type FoodKind,
   type GameEvent,
   type GameState,
   newGame,
@@ -13,17 +12,12 @@ import {
 import Phaser from "phaser";
 import type { MatchSetup } from "../build";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config";
+import { bodyLength, DogView, type Pose } from "../dogView";
 import { aimFromDrag, columnAt, FULL_DRAG } from "../input";
 import { CELL, columnCenterX, GROUND_Y, groundTopY, toScreen } from "../layout";
+import { partKey, RESOLUTION } from "../parts";
 import { resultOf } from "../result";
 import { button, FOOD_NAMES } from "../ui";
-
-/** 餌の色（仮の図形） */
-const FOOD_COLORS: Record<FoodKind, number> = {
-  jerky: 0x8b3a1a,
-  cheese: 0xf2c94c,
-  sweetPotato: 0x9b51e0,
-};
 
 /** できないアクションの理由を、画面に出す言葉にする */
 const STEP_ERROR_MESSAGES: Record<StepError, string> = {
@@ -43,9 +37,8 @@ const GRAB_RADIUS = 60;
 /** これより短い動きは、引っ張りではなくタップとみなす（px） */
 const TAP_SLOP = 10;
 
-const DOG_COLORS = [0xc0712f, 0x6b4226] as const;
-/** 腰を痛めたときの犬の色 */
-const HURT_COLOR = 0xd64545;
+/** 腰の残りがこれより少ないと、いつも痛そうな顔をする */
+const PAIN_BACK = 45;
 
 const LOSE_REASONS = { back: "腰を痛めた", full: "満腹で寝た", timeout: "ターン切れ" } as const;
 /** CPU の手を打つ前に待つ時間（ms）。何をするか見えるように、少し間を置く */
@@ -55,7 +48,8 @@ const CPU_DELAY = 600;
 export class GameScene extends Phaser.Scene {
   private state!: GameState;
   private graphics!: Phaser.GameObjects.Graphics;
-  private texts: Phaser.GameObjects.Text[] = [];
+  /** 描き直すたびに作り直すもの（文字、地面の餌） */
+  private texts: Phaser.GameObjects.GameObject[] = [];
   private aimGraphics!: Phaser.GameObjects.Graphics;
   private message!: Phaser.GameObjects.Text;
   /** メッセージを消すタイマー。新しいメッセージを出すときに作り直す */
@@ -70,7 +64,12 @@ export class GameScene extends Phaser.Scene {
   private dogPositions: ({ x: number; ground: number } | undefined)[] = [undefined, undefined];
   private hurt = [false, false];
   private asleep = [false, false];
-  private shotGraphics!: Phaser.GameObjects.Graphics;
+  private shotImage!: Phaser.GameObjects.Image;
+  private dogViews!: readonly [DogView, DogView];
+  private eating = [false, false];
+  /** 演出で向きを変えている犬の向き。なければ相手のほうを向く */
+  private facings: (1 | -1 | undefined)[] = [undefined, undefined];
+  private happy = [false, false];
   private setup!: MatchSetup;
   private playerNames: readonly [string, string] = ["プレイヤー1", "プレイヤー2"];
   /** 決着の画面を出したら true。盤面の操作を受け付けない */
@@ -91,7 +90,19 @@ export class GameScene extends Phaser.Scene {
     if (!result.ok) throw new Error(result.reason);
     this.graphics = this.add.graphics();
     this.aimGraphics = this.add.graphics();
-    this.shotGraphics = this.add.graphics();
+    this.dogViews = [
+      new DogView(this, this.setup.builds[0], 0),
+      new DogView(this, this.setup.builds[1], 1),
+    ];
+    for (const view of this.dogViews) view.container.setDepth(2);
+    this.shotImage = this.add
+      .image(0, 0, partKey(0, "food-jerky"))
+      .setScale(1 / RESOLUTION)
+      .setDepth(3)
+      .setVisible(false);
+    this.eating = [false, false];
+    this.facings = [undefined, undefined];
+    this.happy = [false, false];
     // もう一度遊ぶときは同じシーンを作り直すので、前の試合の値をここで戻す
     this.busy = false;
     this.resultShown = false;
@@ -218,7 +229,6 @@ export class GameScene extends Phaser.Scene {
       .map(async ({ player }) => {
         const dog = dogs[player];
         const fromX = columnCenterX(dog.column);
-        const ground = groundTopY(this.state.heights[dog.column] ?? 0);
         // 近いほうの端へ退場する
         const toLeft = fromX < GAME_WIDTH / 2;
         const toX = toLeft ? -80 : GAME_WIDTH + 80;
@@ -233,9 +243,14 @@ export class GameScene extends Phaser.Scene {
           .setOrigin(0.5)
           .setDepth(4);
         this.hurt[player] = true;
+        this.facings[player] = toLeft ? -1 : 1;
         await this.animate(1600, (t) => {
+          // 通る列の地面の上を、よろよろ歩く。画面の外では端の列の高さを使う
+          const x = fromX + (toX - fromX) * t;
+          const column = Phaser.Math.Clamp(columnAt(x), 0, this.state.heights.length - 1);
+          const ground = groundTopY(this.state.heights[column] ?? 0);
           this.dogPositions[player] = {
-            x: fromX + (toX - fromX) * t,
+            x,
             ground: ground - Math.abs(Math.sin(t * Math.PI * 6)) * 6,
           };
           this.render(this.state);
@@ -246,6 +261,7 @@ export class GameScene extends Phaser.Scene {
     // 勝った犬は、褒められて跳ねる
     const { winner } = result;
     if (winner !== undefined) {
+      this.happy[winner] = true;
       const dog = dogs[winner];
       const x = columnCenterX(dog.column);
       const ground = groundTopY(this.state.heights[dog.column] ?? 0);
@@ -306,13 +322,16 @@ export class GameScene extends Phaser.Scene {
         await this.animate(Math.min(1500, event.path.length * 20), (t) => {
           const index = Math.min(Math.floor(t * (event.path.length - 1)), event.path.length - 1);
           const point = event.path[index];
-          this.shotGraphics.clear();
           if (point === undefined) return;
           const { x, y } = toScreen(point);
-          this.shotGraphics.fillStyle(FOOD_COLORS[event.food]);
-          this.shotGraphics.fillCircle(x, y, 10);
+          // 食べ物が回りながら飛ぶ
+          this.shotImage
+            .setTexture(partKey(0, `food-${event.food}`))
+            .setPosition(x, y)
+            .setAngle(t * 720)
+            .setVisible(true);
         });
-        this.shotGraphics.clear();
+        this.shotImage.setVisible(false);
         if (event.landed !== null) {
           this.render({
             ...view,
@@ -374,8 +393,11 @@ export class GameScene extends Phaser.Scene {
         const foods = view.foods.filter((_, i) => i !== index);
         const gained = event.fullness - dog.fullness;
         if (gained > 0) this.floatText(event.player, `満腹 +${gained}`, "#2b7a2b");
+        this.eating[event.player] = true;
         this.render({ ...this.withDog(view, event.player, { fullness: event.fullness }), foods });
         await this.wait(400);
+        this.eating[event.player] = false;
+        this.render(this.state);
         return;
       }
       case "slept": {
@@ -461,11 +483,14 @@ export class GameScene extends Phaser.Scene {
     this.drawTerrain();
     this.state.foods.forEach((food) => {
       const height = this.state.heights[food.column] ?? 0;
-      this.graphics.fillStyle(FOOD_COLORS[food.kind]);
-      this.graphics.fillCircle(columnCenterX(food.column), groundTopY(height) - 10, 10);
+      const image = this.add
+        .image(columnCenterX(food.column), groundTopY(height), partKey(0, `food-${food.kind}`))
+        .setOrigin(0.5, 1)
+        .setScale(1 / RESOLUTION)
+        .setDepth(1);
+      this.texts.push(image);
     });
     this.state.dogs.forEach((dog, player) => {
-      // プレイヤー1は右向き、プレイヤー2は左向き（相手のほうを向く）
       this.drawDog(dog, player as 0 | 1);
     });
     this.drawStatus();
@@ -485,33 +510,32 @@ export class GameScene extends Phaser.Scene {
     const position = this.dogPositions[player];
     const x = position?.x ?? columnCenterX(dog.column);
     const ground = position?.ground ?? groundTopY(this.state.heights[dog.column] ?? 0);
-    const color = this.hurt[player] ? HURT_COLOR : DOG_COLORS[player];
     // プレイヤー1は右向き、プレイヤー2は左向き（相手のほうを向く）
-    const facing = player === 0 ? 1 : -1;
-    // 寝ているときは足をたたみ、体を地面に下ろす
-    const legLength = this.asleep[player] ? 0 : 12;
-    const body = ground - legLength;
-    // 胴長の体と頭（仮の図形）
-    this.graphics.fillStyle(color);
-    this.graphics.fillRoundedRect(x - 26, body - 18, 52, 20, 8);
-    this.graphics.fillCircle(x + 26 * facing, body - 18, 10);
-    // 足の本数ぶんの線
-    this.graphics.lineStyle(3, color);
-    for (let i = 0; i < dog.legs && legLength > 0; i++) {
-      const legX = x - 22 + (44 * i) / Math.max(dog.legs - 1, 1);
-      this.graphics.lineBetween(legX, ground - legLength, legX, ground);
-    }
+    const facing = this.facings[player] ?? (player === 0 ? 1 : -1);
+    const view = this.dogViews[player];
+    view.place(x, ground, facing);
+    view.setPose(this.poseOf(dog, player));
+    view.setHurt(this.hurt[player] === true);
     if (this.asleep[player]) {
       const style = { fontFamily: "sans-serif", fontSize: "22px", color: "#2b1d14" };
-      this.texts.push(this.add.text(x + 20 * facing, body - 60, "Zzz", style).setOrigin(0.5));
+      // 頭の上の、少し前に出す
+      const zx = x + (bodyLength(dog.legs) / 2 + 16) * facing;
+      this.texts.push(
+        this.add
+          .text(zx, ground - 84, "Zzz", style)
+          .setOrigin(0.5)
+          .setDepth(3),
+      );
     }
-    // 背中の砲台（積んだ食べ物の色）
-    dog.cannons.forEach((food, i) => {
-      this.graphics.fillStyle(0x555555);
-      this.graphics.fillRect(x - 20 + i * 14, body - 32, 10, 14);
-      this.graphics.fillStyle(FOOD_COLORS[food]);
-      this.graphics.fillCircle(x - 15 + i * 14, body - 34, 4);
-    });
+  }
+
+  /** 演出の印と腰の残りから、犬の表情と姿勢を決める */
+  private poseOf(dog: Dog, player: 0 | 1): Pose {
+    if (this.asleep[player]) return "sleep";
+    if (this.hurt[player]) return "pain";
+    if (this.eating[player]) return "eat";
+    if (this.happy[player]) return "happy";
+    return dog.back < PAIN_BACK ? "pain" : "normal";
   }
 
   private drawStatus(): void {

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20" viewBox="0 0 30 20">
+  <title>dachs part: food-sweetPotato</title>
+  <ellipse cx="14" cy="11" rx="13" ry="7.5" transform="rotate(-12 14 11)" fill="#9b51e0" stroke="#000" stroke-opacity="0.35"/>
+  <ellipse cx="25" cy="7" rx="3.2" ry="3.8" transform="rotate(-12 25 7)" fill="#f1c27a"/>
+</svg>

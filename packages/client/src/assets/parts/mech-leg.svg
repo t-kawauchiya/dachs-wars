@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="22" viewBox="0 0 16 22">
+  <title>dachs part: mech-leg</title>
+  <path d="M10 1 L4 11 L10 21" fill="none" stroke="#6b737d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="4" cy="11" r="3" fill="#c9ced4" stroke="#6b737d" stroke-width="1"/>
+  <rect x="7" y="19" width="8" height="3" rx="1.5" fill="#454b53"/>
+</svg>

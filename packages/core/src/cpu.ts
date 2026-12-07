@@ -6,7 +6,7 @@ import { margin } from "./outcome";
 import { createRng } from "./rng";
 import type { Action, GameState, PlayerId, Point } from "./types";
 
-/** 撃つ向きの候補。整数の組 (dx, dy) を長さ1に直したもの。上向きと真横だけを使う */
+/** 撃つ向きの候補。整数の組 (dx, dy) を長さ1に直したもの。真横から真上までの、斜めを含む17通り */
 const DIRECTIONS: readonly Point[] = (() => {
   const directions: Point[] = [];
   for (let dx = -3; dx <= 3; dx++) {

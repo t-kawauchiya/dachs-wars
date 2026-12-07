@@ -1,6 +1,6 @@
 // 餌を撃つ。弾道はエンジンの物理に頼らず、ここで計算する（docs/architecture.md）。
 // 座標は、横が列、縦が段。上が y のプラス。1コマ（TICK）ずつ位置を進め、重力で下向きの速さを足す。
-// 足し算、かけ算と Math.sqrt / Math.floor だけを使うので、どの環境でも同じ結果になる。
+// 四則演算と Math.sqrt / Math.floor だけを使うので、どの環境でも同じ結果になる。
 
 import { CANNON_HEIGHT, FOODS, GRAVITY, TICK } from "./params";
 import type { GameEvent, GameState, Point } from "./types";
@@ -51,7 +51,7 @@ export function shoot(
 
 /**
  * start から aim で弾を飛ばし、軌道と落ちた列を返す。ステージの外に出たら landed は null。
- * 全力（aim の長さ1）の速さは、平らな地面で45度に撃つと range 列先に落ちる速さ。
+ * 全力（aim の長さ1）の速さは、砲台の高さから平らな地面へ45度に撃つと、ちょうど range 列先に落ちる速さ。
  * 犬には当たらない（通り抜ける）。
  */
 function fly(
@@ -60,40 +60,55 @@ function fly(
   aim: Point,
   range: number,
 ): { path: readonly Point[]; landed: number | null } {
-  const speed = Math.sqrt(range * GRAVITY);
-  let x = start.x;
-  let y = start.y;
+  // 45度で撃ち、CANNON_HEIGHT 段下の地面へ range 先に落ちる速さの2乗は GRAVITY×range²/(range+CANNON_HEIGHT)
+  const speed = range * Math.sqrt(GRAVITY / (range + CANNON_HEIGHT));
+  let from: Point = start;
   const vx = aim.x * speed;
   let vy = aim.y * speed;
-  const path: Point[] = [{ x, y }];
+  const path: Point[] = [start];
 
-  // 重力で必ず下に落ちるので、いつかは地面に当たるかステージの外に出る
+  // 重力で必ず下に落ちるので、いつかは地面に当たるかステージの外に出る。
+  // 1コマで1列より多くは進まない（params.ts の TICK）ので、1コマで通る列は多くて2つ
   for (;;) {
-    const prevColumn = Math.floor(x);
-    const prevY = y;
-    x += vx * TICK;
-    y += vy * TICK;
+    const to = { x: from.x + vx * TICK, y: from.y + vy * TICK };
     vy -= GRAVITY * TICK;
+    const fromColumn = Math.floor(from.x);
+    const toColumn = Math.floor(to.x);
+    const fromHeight = heights[fromColumn] ?? 0;
 
-    const column = Math.floor(x);
-    const height = heights[column];
-    if (height === undefined) {
-      path.push({ x, y });
-      return { path, landed: null };
-    }
-    if (y > height) {
-      path.push({ x, y });
-      continue;
+    if (toColumn !== fromColumn) {
+      // 列の境目で、弾がどの高さにいるか
+      const edgeX = Math.max(toColumn, fromColumn);
+      const edge = { x: edgeX, y: from.y + ((edgeX - from.x) / (to.x - from.x)) * (to.y - from.y) };
+      // 境目に着く前に、今の列の地面に上から当たった
+      if (edge.y <= fromHeight) {
+        path.push(crossing(from, edge, fromHeight));
+        return { path, landed: fromColumn };
+      }
+      const toHeight = heights[toColumn];
+      if (toHeight === undefined) {
+        path.push(to);
+        return { path, landed: null };
+      }
+      // 境目で、次の列の地面より低い → 横から段差の壁に当たった。壁の手前の列に落ちる
+      if (edge.y <= toHeight) {
+        path.push(edge);
+        return { path, landed: fromColumn };
+      }
     }
 
-    // 前のコマで、この列の地面より低い位置にいた → 横から段差の壁に当たった。壁の手前の列に落ちる
-    if (column !== prevColumn && prevY <= height) {
-      const wallX = column > prevColumn ? column : column + 1;
-      path.push({ x: wallX, y });
-      return { path, landed: prevColumn };
+    const toHeight = heights[toColumn] ?? 0;
+    if (to.y <= toHeight) {
+      // 上から地面に当たった。その列に落ちる
+      path.push(crossing(from, to, toHeight));
+      return { path, landed: toColumn };
     }
-    // 上から地面に当たった。その列に落ちる
-    path.push({ x, y: height });
-    return { path, landed: column };
+    path.push(to);
+    from = to;
   }
+}
+
+/** from から to へ下がる線が、高さ height を横切る点 */
+function crossing(from: Point, to: Point, height: number): Point {
+  return { x: from.x + ((height - from.y) / (to.y - from.y)) * (to.x - from.x), y: height };
 }

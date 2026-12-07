@@ -45,29 +45,57 @@ describe("shoot", () => {
     expect(cheese).toBeGreaterThan(sweetPotato);
   });
 
-  it("平らな地面で全力45度に撃つと、ほぼ飛距離の列に落ちる", () => {
+  it("平らな地面で全力45度に撃つと、ちょうど飛距離の列に落ちる", () => {
     for (const food of ["jerky", "cheese", "sweetPotato"] as const) {
-      const landed = landedOf(flat(food), AIM_45) ?? -1;
-      // 砲台の高さの分だけ、飛距離より少し遠くに落ちる
-      expect(landed).toBeGreaterThanOrEqual(FOODS[food].range);
-      expect(landed).toBeLessThanOrEqual(FOODS[food].range + 2);
+      // 列0の真ん中から撃つので、range 列先の真ん中あたりに落ちる
+      expect(landedOf(flat(food), AIM_45)).toBe(FOODS[food].range);
+    }
+  });
+
+  it("全力で撃っても、軌道の点は1コマで1列より多く離れない（壁をすり抜けないため）", () => {
+    for (const food of ["jerky", "cheese", "sweetPotato"] as const) {
+      const result = shoot(flat(food), 0, { x: 1, y: 0 });
+      if (!result.ok || result.events[0]?.type !== "shot") throw new Error("撃てなかった");
+      const path = result.events[0].path;
+      path.slice(1).forEach((point, i) => {
+        expect(Math.abs(point.x - (path[i]?.x ?? 0))).toBeLessThan(1);
+      });
     }
   });
 
   it("上から地面に当たったら、その列に落ちる", () => {
     // 列5から先は高さ2の台
     const heights = Array.from({ length: 40 }, (_, i) => (i < 5 ? 0 : 2));
-    const result = shoot(flat("sweetPotato", heights), 0, { x: 0.6, y: 0.8 });
+    const result = shoot(flat("cheese", heights), 0, { x: 0.6, y: 0.8 });
     if (!result.ok) throw new Error(result.reason);
     const event = result.events[0];
-    expect(event?.type === "shot" && event.landed).toBe(5);
-    expect(event?.type === "shot" && event.path.at(-1)?.y).toBe(2);
+    if (event?.type !== "shot") throw new Error("shot イベントがない");
+    const last = event.path.at(-1);
+    // 台の上に落ち、軌道の最後の点は台の上面にある
+    expect(event.landed).toBe(8);
+    expect(last?.y).toBe(2);
+    expect(Math.floor(last?.x ?? 0)).toBe(8);
   });
 
   it("横から段差の壁に当たったら、壁の手前の列に落ちる", () => {
     // 列5だけが高さ6の壁。真横に撃つ
     const heights = Array.from({ length: 40 }, (_, i) => (i === 5 ? 6 : 0));
     expect(landedOf(flat("jerky", heights), { x: 1, y: 0 })).toBe(4);
+  });
+
+  it("段差の角をかすめて下がる弾は、その段差の上に落ちる", () => {
+    // 1コマの間に、段差の列の地面より下を通ってから隣の低い列へ出る撃ち方
+    const cases = [
+      { column: 5, height: 1, aim: { x: 0.9818430176587499, y: 0.18969525211443672 } },
+      { column: 8, height: 2, aim: { x: 0.8955953243274801, y: 0.44486966073531664 } },
+    ];
+    for (const { column, height, aim } of cases) {
+      const heights = Array.from({ length: 40 }, (_, i) => (i === column ? height : 0));
+      const result = shoot(flat("jerky", heights), 0, aim);
+      if (!result.ok || result.events[0]?.type !== "shot") throw new Error("撃てなかった");
+      expect(result.events[0].landed).toBe(column);
+      expect(result.events[0].path.at(-1)?.y).toBe(height);
+    }
   });
 
   it("犬には当たらず、通り抜ける", () => {

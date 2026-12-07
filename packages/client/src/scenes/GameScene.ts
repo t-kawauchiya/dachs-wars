@@ -1,6 +1,16 @@
-import { type Dog, type FoodKind, type GameState, newGame, TURN_LIMIT } from "@dachs/core";
+import {
+  type Action,
+  type Dog,
+  type FoodKind,
+  type GameState,
+  newGame,
+  type StepError,
+  step,
+  TURN_LIMIT,
+} from "@dachs/core";
 import Phaser from "phaser";
-import { GAME_WIDTH } from "../config";
+import { GAME_HEIGHT, GAME_WIDTH } from "../config";
+import { aimFromDrag, columnAt, FULL_DRAG } from "../input";
 import { CELL, columnCenterX, GROUND_Y, groundTopY } from "../layout";
 
 /** 餌の色（仮の図形） */
@@ -10,6 +20,30 @@ const FOOD_COLORS: Record<FoodKind, number> = {
   sweetPotato: 0x9b51e0,
 };
 
+const FOOD_NAMES: Record<FoodKind, string> = {
+  jerky: "ジャーキー",
+  cheese: "チーズ",
+  sweetPotato: "さつまいも",
+};
+
+/** できないアクションの理由を、画面に出す言葉にする */
+const STEP_ERROR_MESSAGES: Record<StepError, string> = {
+  outOfStage: "ステージの外には置けない",
+  dog: "犬がいるマスには置けない",
+  food: "餌があるマスには置けない",
+  tooSteep: "隣との差が2段を超えるので置けない",
+  tooHigh: "これ以上は高くできない",
+  noCannon: "その砲台はない",
+  invalidAim: "その向きと強さでは撃てない",
+  ended: "試合は終わっている",
+};
+
+/** 手番の犬からこの距離（px）以内で押し始めると、引っ張って撃つ操作になる */
+const GRAB_RADIUS = 60;
+
+/** これより短い動きは、引っ張りではなくタップとみなす（px） */
+const TAP_SLOP = 10;
+
 const DOG_COLORS = [0xc0712f, 0x6b4226] as const;
 const PLAYER_NAMES = ["プレイヤー1", "プレイヤー2"] as const;
 
@@ -18,6 +52,14 @@ export class GameScene extends Phaser.Scene {
   private state!: GameState;
   private graphics!: Phaser.GameObjects.Graphics;
   private texts: Phaser.GameObjects.Text[] = [];
+  private aimGraphics!: Phaser.GameObjects.Graphics;
+  private message!: Phaser.GameObjects.Text;
+  /** メッセージを消すタイマー。新しいメッセージを出すときに作り直す */
+  private hideTimer: Phaser.Time.TimerEvent | undefined;
+  /** 手番のプレイヤーが選んでいる砲台 */
+  private cannon = 0;
+  /** 押し始めた位置と、それが手番の犬の上だったか */
+  private press: { x: number; y: number; onDog: boolean } | undefined;
 
   constructor() {
     super("game");
@@ -31,7 +73,82 @@ export class GameScene extends Phaser.Scene {
     ]);
     if (!result.ok) throw new Error(result.reason);
     this.graphics = this.add.graphics();
+    this.aimGraphics = this.add.graphics();
+    this.message = this.add
+      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 120, "", {
+        fontFamily: "sans-serif",
+        fontSize: "28px",
+        color: "#ffffff",
+        backgroundColor: "#00000099",
+        padding: { x: 12, y: 6 },
+      })
+      .setOrigin(0.5)
+      .setDepth(10)
+      .setVisible(false);
     this.render(result.state);
+
+    this.input.on("pointerdown", this.onDown, this);
+    this.input.on("pointermove", this.onMove, this);
+    this.input.on("pointerup", this.onUp, this);
+  }
+
+  private onDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
+    // 砲台のボタンを押したときは、盤面の操作にしない
+    if (over.length > 0) return;
+    const dog = this.state.dogs[this.state.turn];
+    const dogX = columnCenterX(dog.column);
+    const dogY = groundTopY(this.state.heights[dog.column] ?? 0) - 25;
+    const onDog = Math.hypot(pointer.x - dogX, pointer.y - dogY) <= GRAB_RADIUS;
+    this.press = { x: pointer.x, y: pointer.y, onDog };
+  }
+
+  private onMove(pointer: Phaser.Input.Pointer): void {
+    this.aimGraphics.clear();
+    // 決着のあとは撃てないので、照準の線を出さない（離せば、できない理由を出す）
+    if (this.press?.onDog !== true || !pointer.isDown || this.state.outcome.kind !== "ongoing") {
+      return;
+    }
+    // 撃つ向きと強さを、手番の犬から伸びる線で見せる
+    const aim = aimFromDrag(this.press, pointer);
+    const dog = this.state.dogs[this.state.turn];
+    const fromX = columnCenterX(dog.column);
+    const fromY = groundTopY(this.state.heights[dog.column] ?? 0) - 44;
+    const toX = fromX + aim.x * FULL_DRAG * 0.6;
+    const toY = fromY - aim.y * FULL_DRAG * 0.6;
+    this.aimGraphics.lineStyle(6, 0xffffff, 0.9);
+    this.aimGraphics.lineBetween(fromX, fromY, toX, toY);
+    this.aimGraphics.fillStyle(0xffffff, 0.9);
+    this.aimGraphics.fillCircle(toX, toY, 8);
+  }
+
+  private onUp(pointer: Phaser.Input.Pointer): void {
+    const press = this.press;
+    this.press = undefined;
+    this.aimGraphics.clear();
+    if (press === undefined) return;
+    const moved = Math.hypot(pointer.x - press.x, pointer.y - press.y);
+    if (press.onDog && moved > TAP_SLOP) {
+      this.act({ type: "shoot", cannon: this.cannon, aim: aimFromDrag(press, pointer) });
+    } else if (moved <= TAP_SLOP) {
+      this.act({ type: "placeStep", column: columnAt(pointer.x) });
+    }
+  }
+
+  /** アクションを step に渡す。できなければ状態を変えずに、理由を画面に出す */
+  private act(action: Action): void {
+    const result = step(this.state, action);
+    if (!result.ok) {
+      this.showMessage(STEP_ERROR_MESSAGES[result.reason]);
+      return;
+    }
+    if (result.state.turn !== this.state.turn) this.cannon = 0;
+    this.render(result.state);
+  }
+
+  private showMessage(text: string): void {
+    this.message.setText(text).setVisible(true);
+    this.hideTimer?.remove();
+    this.hideTimer = this.time.delayedCall(1500, () => this.message.setVisible(false));
   }
 
   /** 状態を描き直す */
@@ -99,5 +216,30 @@ export class GameScene extends Phaser.Scene {
         ? `${this.state.turnCount} / ${TURN_LIMIT} ターン　${PLAYER_NAMES[this.state.turn]}の番`
         : "決着";
     this.texts.push(this.add.text(GAME_WIDTH / 2, 20, turn, style).setOrigin(0.5, 0));
+    if (outcome.kind === "ongoing") this.drawCannonButtons();
+  }
+
+  /** 手番のプレイヤーの砲台を選ぶボタン。1門だけなら出さない */
+  private drawCannonButtons(): void {
+    const { cannons } = this.state.dogs[this.state.turn];
+    if (cannons.length < 2) return;
+    cannons.forEach((food, i) => {
+      const selected = i === this.cannon;
+      const button = this.add
+        .text(GAME_WIDTH / 2 + (i - (cannons.length - 1) / 2) * 180, 64, FOOD_NAMES[food], {
+          fontFamily: "sans-serif",
+          fontSize: "22px",
+          color: selected ? "#ffffff" : "#2b1d14",
+          backgroundColor: selected ? "#c0712f" : "#ffffffaa",
+          padding: { x: 14, y: 6 },
+        })
+        .setOrigin(0.5, 0)
+        .setInteractive({ useHandCursor: true });
+      button.on("pointerdown", () => {
+        this.cannon = i;
+        this.render(this.state);
+      });
+      this.texts.push(button);
+    });
   }
 }

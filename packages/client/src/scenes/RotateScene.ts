@@ -8,7 +8,7 @@ import { isPortrait } from "../orientation";
  */
 export class RotateScene extends Phaser.Scene {
   /** 縦になったときに止めたシーン。横に戻したら、これだけを動かす */
-  private paused: string[] = [];
+  private paused = new Set<string>();
 
   constructor() {
     super({ key: "rotate", active: true });
@@ -29,28 +29,33 @@ export class RotateScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     this.scene.setVisible(false);
-
-    const check = () => this.sync();
-    window.addEventListener("resize", check);
-    window.addEventListener("orientationchange", check);
-    check();
   }
 
-  private sync(): void {
+  /**
+   * 毎フレーム縦横を確かめる。止める・動かすは、Phaser の待ち行列を通さずにその場で行う。
+   * 待ち行列を通すと、同じフレームのシーンの切り替えと前後して、止まらないシーンや、閉じたシーンの復活が起きるため
+   */
+  override update(): void {
     const portrait = isPortrait(window.innerWidth, window.innerHeight);
-    const showing = this.scene.isVisible();
-    if (portrait && !showing) {
-      this.paused = this.scene.manager
-        .getScenes(true)
-        .map((scene) => scene.scene.key)
-        .filter((key) => key !== "rotate");
-      for (const key of this.paused) this.scene.pause(key);
-      this.scene.setVisible(true);
-      this.scene.bringToTop();
-    } else if (!portrait && showing) {
+    if (portrait) {
+      // 縦のあいだに始まったシーンも、ここで止める
+      for (const scene of this.scene.manager.getScenes(true)) {
+        if (scene === this) continue;
+        scene.sys.pause();
+        this.paused.add(scene.scene.key);
+      }
+      if (!this.scene.isVisible()) {
+        this.scene.setVisible(true);
+        this.scene.bringToTop();
+      }
+    } else if (this.scene.isVisible()) {
       this.scene.setVisible(false);
-      for (const key of this.paused) this.scene.resume(key);
-      this.paused = [];
+      for (const key of this.paused) {
+        const scene = this.scene.manager.getScene(key);
+        // 止めたあとに閉じたシーンは、動かさない
+        if (scene?.sys.isPaused()) scene.sys.resume();
+      }
+      this.paused.clear();
     }
   }
 }

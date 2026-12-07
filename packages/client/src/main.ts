@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "./config";
+import { BuildScene } from "./scenes/BuildScene";
 import { GameScene } from "./scenes/GameScene";
 import { TitleScene } from "./scenes/TitleScene";
 
@@ -13,7 +14,7 @@ const game = new Phaser.Game({
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [TitleScene, GameScene],
+  scene: [TitleScene, BuildScene, GameScene],
 });
 
 // 開発中だけ、画面の確かめのためにブラウザのコンソールから触れるようにする

@@ -58,6 +58,9 @@ export class GameScene extends Phaser.Scene {
   private dogHint!: Phaser.GameObjects.Container;
   /** 試合の始めに出す遊び方。消したら undefined */
   private guide: Phaser.GameObjects.Container | undefined;
+  private guideTimer: Phaser.Time.TimerEvent | undefined;
+  /** 撃つ前の「ステージの外」の札 */
+  private previewLabel: Phaser.GameObjects.Text | undefined;
   private message!: Phaser.GameObjects.Text;
   /** メッセージを消すタイマー。新しいメッセージを出すときに作り直す */
   private hideTimer: Phaser.Time.TimerEvent | undefined;
@@ -142,6 +145,8 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerdown", this.onDown, this);
     this.input.on("pointermove", this.onMove, this);
     this.input.on("pointerup", this.onUp, this);
+    // キャンバスの外で指を離したときも、離したことにする
+    this.input.on("pointerupoutside", this.onUp, this);
     // 遊び方が出ているときは、閉じてから CPU が動く（closeGuide で始める）
     void this.playCpu();
   }
@@ -202,12 +207,14 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(1, 1);
     const guide = this.add.container(GAME_WIDTH / 2, 330, [panel, text, close]).setDepth(30);
-    this.time.delayedCall(6000, () => this.closeGuide());
+    this.guideTimer = this.time.delayedCall(6000, () => this.closeGuide());
     return guide;
   }
 
   private closeGuide(): void {
     if (this.guide === undefined) return;
+    this.guideTimer?.remove();
+    this.guideTimer = undefined;
     this.guide.destroy();
     this.guide = undefined;
     // 手番の犬の印を出すために描き直す
@@ -241,12 +248,20 @@ export class GameScene extends Phaser.Scene {
     this.press = { x: pointer.x, y: pointer.y, onDog };
   }
 
-  private onMove(pointer: Phaser.Input.Pointer): void {
+  /** 照準の線、落ちる位置、段差の置き場所、「ステージの外」の札を消す */
+  private clearPreview(): void {
     this.aimGraphics.clear();
+    this.previewLabel?.destroy();
+    this.previewLabel = undefined;
+  }
+
+  private onMove(pointer: Phaser.Input.Pointer): void {
+    this.clearPreview();
     if (this.press === undefined && !pointer.isDown && this.canAct()) {
       // 押す前は、段差を置く列を薄く示す
       const column = columnAt(pointer.x);
-      if (column >= 0 && column < this.state.heights.length) {
+      // 置けるかどうかは core の step に聞く（犬や餌のある列、高さの上限の列には出さない）
+      if (step(this.state, { type: "placeStep", column }).ok) {
         const top = groundTopY((this.state.heights[column] ?? 0) + 1);
         this.aimGraphics.fillStyle(0xe0702a, 0.35);
         this.aimGraphics.fillRect(column * CELL + 2, top, CELL - 4, CELL);
@@ -262,8 +277,8 @@ export class GameScene extends Phaser.Scene {
     const dog = this.state.dogs[this.state.turn];
     const fromX = columnCenterX(dog.column);
     const fromY = groundTopY(this.state.heights[dog.column] ?? 0) - 44;
-    const toX = fromX + aim.x * FULL_DRAG * 0.6;
-    const toY = fromY - aim.y * FULL_DRAG * 0.6;
+    const toX = fromX + aim.x * FULL_DRAG;
+    const toY = fromY - aim.y * FULL_DRAG;
     this.aimGraphics.lineStyle(6, 0xffffff, 0.9);
     this.aimGraphics.lineBetween(fromX, fromY, toX, toY);
     this.aimGraphics.fillStyle(0xffffff, 0.9);
@@ -293,19 +308,14 @@ export class GameScene extends Phaser.Scene {
     this.aimGraphics.fillRect(shot.landed * CELL + 2, top - 6, CELL - 4, 6);
     this.aimGraphics.lineStyle(3, 0xf2c94c, 1);
     this.aimGraphics.strokeRect(shot.landed * CELL + 2, top - CELL, CELL - 4, CELL);
-    this.previewLabel?.destroy();
-    this.previewLabel = undefined;
   }
 
-  private previewLabel: Phaser.GameObjects.Text | undefined;
-
   private showPreviewLabel(text: string, at: Point | undefined): void {
-    this.previewLabel?.destroy();
     const point = at === undefined ? { x: GAME_WIDTH / 2, y: 200 } : toScreen(at);
     this.previewLabel = this.add
       .text(
         Phaser.Math.Clamp(point.x, 90, GAME_WIDTH - 90),
-        Phaser.Math.Clamp(point.y, 120, 600),
+        Phaser.Math.Clamp(point.y, 200, 600),
         text,
         {
           fontFamily: "sans-serif",
@@ -333,9 +343,7 @@ export class GameScene extends Phaser.Scene {
   private onUp(pointer: Phaser.Input.Pointer): void {
     const press = this.press;
     this.press = undefined;
-    this.aimGraphics.clear();
-    this.previewLabel?.destroy();
-    this.previewLabel = undefined;
+    this.clearPreview();
     if (press === undefined) return;
     const moved = Math.hypot(pointer.x - press.x, pointer.y - press.y);
     if (press.onDog && moved > TAP_SLOP) {

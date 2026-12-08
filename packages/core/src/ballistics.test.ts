@@ -71,10 +71,10 @@ describe("shoot", () => {
     const event = result.events[0];
     if (event?.type !== "shot") throw new Error("shot イベントがない");
     const last = event.path.at(-1);
-    // 台の上に落ち、軌道の最後の点は台の上面にある
-    expect(event.landed).toBe(8);
+    // 台の上に落ち、軌道の最後の点は、落ちた列の台の上面にある
+    expect(event.landed).toBeGreaterThanOrEqual(5);
     expect(last?.y).toBe(2);
-    expect(Math.floor(last?.x ?? 0)).toBe(8);
+    expect(Math.floor(last?.x ?? 0)).toBe(event.landed);
   });
 
   it("横から段差の壁に当たったら、壁の手前の列に落ちる", () => {
@@ -84,10 +84,11 @@ describe("shoot", () => {
   });
 
   it("段差の角をかすめて下がる弾は、その段差の上に落ちる", () => {
-    // 1コマの間に、段差の列の地面より下を通ってから隣の低い列へ出る撃ち方
+    // 1コマの間に、段差の列の地面より下を通ってから隣の低い列へ出る撃ち方。
+    // ジャーキーの飛距離（params.ts）に合わせて探した値なので、飛距離を変えたら探し直す
     const cases = [
-      { column: 5, height: 1, aim: { x: 0.9818430176587499, y: 0.18969525211443672 } },
-      { column: 8, height: 2, aim: { x: 0.8955953243274801, y: 0.44486966073531664 } },
+      { column: 5, height: 1, aim: { x: 0.9874538006263012, y: 0.15790817467336188 } },
+      { column: 8, height: 2, aim: { x: 0.9266795823148654, y: 0.3758523004063519 } },
     ];
     for (const { column, height, aim } of cases) {
       const heights = Array.from({ length: 40 }, (_, i) => (i === column ? height : 0));

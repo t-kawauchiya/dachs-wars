@@ -5,6 +5,7 @@ import {
   type GameEvent,
   type GameState,
   newGame,
+  type Point,
   type StepError,
   step,
   TURN_LIMIT,
@@ -33,6 +34,8 @@ const STEP_ERROR_MESSAGES: Record<StepError, string> = {
 
 /** 手番の犬からこの距離（px）以内で押し始めると、引っ張って撃つ操作になる */
 const GRAB_RADIUS = 60;
+/** 遊び方を、このページで一度出したか */
+let guideShown = false;
 
 /** これより短い動きは、引っ張りではなくタップとみなす（px） */
 const TAP_SLOP = 10;
@@ -51,6 +54,13 @@ export class GameScene extends Phaser.Scene {
   /** 描き直すたびに作り直すもの（文字、地面の餌） */
   private texts: Phaser.GameObjects.GameObject[] = [];
   private aimGraphics!: Phaser.GameObjects.Graphics;
+  /** 手番の犬の「引っ張って撃つ」の印 */
+  private dogHint!: Phaser.GameObjects.Container;
+  /** 試合の始めに出す遊び方。消したら undefined */
+  private guide: Phaser.GameObjects.Container | undefined;
+  private guideTimer: Phaser.Time.TimerEvent | undefined;
+  /** 撃つ前の「ステージの外」の札 */
+  private previewLabel: Phaser.GameObjects.Text | undefined;
   private message!: Phaser.GameObjects.Text;
   /** メッセージを消すタイマー。新しいメッセージを出すときに作り直す */
   private hideTimer: Phaser.Time.TimerEvent | undefined;
@@ -114,6 +124,11 @@ export class GameScene extends Phaser.Scene {
     this.dogPositions = [undefined, undefined];
     this.hurt = [false, false];
     this.asleep = [false, false];
+    this.previewLabel = undefined;
+    this.dogHint = this.createDogHint();
+    // 遊び方は、ページを開いて最初の試合にだけ出す（「もう一度」のたびには出さない）
+    this.guide = guideShown ? undefined : this.createGuide();
+    guideShown = true;
     this.message = this.add
       .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 120, "", {
         fontFamily: "sans-serif",
@@ -130,6 +145,9 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerdown", this.onDown, this);
     this.input.on("pointermove", this.onMove, this);
     this.input.on("pointerup", this.onUp, this);
+    // キャンバスの外で指を離したときも、離したことにする
+    this.input.on("pointerupoutside", this.onUp, this);
+    // 遊び方が出ているときは、閉じてから CPU が動く（closeGuide で始める）
     void this.playCpu();
   }
 
@@ -140,9 +158,73 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
+  /** 手番の犬の上に出す、引っ張って撃てることを示す印。輪が脈打つ */
+  private createDogHint(): Phaser.GameObjects.Container {
+    const ring = this.add.circle(0, -30, 46).setStrokeStyle(4, 0xffffff, 0.9);
+    const label = this.add
+      .text(0, -112, "引っ張って撃つ", {
+        fontFamily: "sans-serif",
+        fontSize: "20px",
+        color: "#ffffff",
+        backgroundColor: "#c0712fdd",
+        padding: { x: 8, y: 3 },
+      })
+      .setOrigin(0.5);
+    this.tweens.add({
+      targets: ring,
+      scale: 1.15,
+      alpha: 0.4,
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+    });
+    return this.add.container(0, 0, [ring, label]).setDepth(2.6).setVisible(false);
+  }
+
+  /** 試合の始めに出す遊び方。タップか6秒で消える */
+  private createGuide(): Phaser.GameObjects.Container {
+    const lines = [
+      "遊び方",
+      "・地面の列をタップ … その列に段差を1段置く",
+      "・自分の犬を押したまま引っ張って離す … 餌を撃つ（引いた向きと反対へ飛ぶ）",
+      "・犬は自分では動かせない。においの届く餌へ勝手に歩く",
+      "・相手の犬を餌で釣って段差を登らせ、腰を0にするか、満腹100で寝かせたら勝ち",
+    ];
+    const panel = this.add.rectangle(0, 0, 980, 250, 0x2b1d14, 0.9);
+    const text = this.add
+      .text(-460, -105, lines.join("\n"), {
+        fontFamily: "sans-serif",
+        fontSize: "24px",
+        color: "#ffffff",
+        lineSpacing: 12,
+      })
+      .setOrigin(0, 0);
+    const close = this.add
+      .text(460, 105, "タップで閉じる", {
+        fontFamily: "sans-serif",
+        fontSize: "18px",
+        color: "#f2c94c",
+      })
+      .setOrigin(1, 1);
+    const guide = this.add.container(GAME_WIDTH / 2, 330, [panel, text, close]).setDepth(30);
+    this.guideTimer = this.time.delayedCall(6000, () => this.closeGuide());
+    return guide;
+  }
+
+  private closeGuide(): void {
+    if (this.guide === undefined) return;
+    this.guideTimer?.remove();
+    this.guideTimer = undefined;
+    this.guide.destroy();
+    this.guide = undefined;
+    // 手番の犬の印を出すために描き直す
+    this.render(this.state);
+    void this.playCpu();
+  }
+
   /** CPU の手番なら、少し待ってから chooseAction の手を、人の手と同じように進める */
   private async playCpu(): Promise<void> {
-    if (!this.isCpuTurn()) return;
+    if (!this.isCpuTurn() || this.guide !== undefined) return;
     this.busy = true;
     this.render(this.state);
     await this.wait(CPU_DELAY);
@@ -152,6 +234,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void {
+    // 遊び方が出ているときは、閉じるだけにする
+    if (this.guide !== undefined) {
+      this.closeGuide();
+      return;
+    }
     // 演出のあいだと、砲台のボタンを押したときは、盤面の操作にしない
     if (this.busy || this.resultShown || this.isCpuTurn() || over.length > 0) return;
     const dog = this.state.dogs[this.state.turn];
@@ -161,8 +248,26 @@ export class GameScene extends Phaser.Scene {
     this.press = { x: pointer.x, y: pointer.y, onDog };
   }
 
-  private onMove(pointer: Phaser.Input.Pointer): void {
+  /** 照準の線、落ちる位置、段差の置き場所、「ステージの外」の札を消す */
+  private clearPreview(): void {
     this.aimGraphics.clear();
+    this.previewLabel?.destroy();
+    this.previewLabel = undefined;
+  }
+
+  private onMove(pointer: Phaser.Input.Pointer): void {
+    this.clearPreview();
+    if (this.press === undefined && !pointer.isDown && this.canAct()) {
+      // 押す前は、段差を置く列を薄く示す
+      const column = columnAt(pointer.x);
+      // 置けるかどうかは core の step に聞く（犬や餌のある列、高さの上限の列には出さない）
+      if (step(this.state, { type: "placeStep", column }).ok) {
+        const top = groundTopY((this.state.heights[column] ?? 0) + 1);
+        this.aimGraphics.fillStyle(0xe0702a, 0.35);
+        this.aimGraphics.fillRect(column * CELL + 2, top, CELL - 4, CELL);
+      }
+      return;
+    }
     // 決着のあとは撃てないので、照準の線を出さない（離せば、できない理由を出す）
     if (this.press?.onDog !== true || !pointer.isDown || this.state.outcome.kind !== "ongoing") {
       return;
@@ -172,18 +277,73 @@ export class GameScene extends Phaser.Scene {
     const dog = this.state.dogs[this.state.turn];
     const fromX = columnCenterX(dog.column);
     const fromY = groundTopY(this.state.heights[dog.column] ?? 0) - 44;
-    const toX = fromX + aim.x * FULL_DRAG * 0.6;
-    const toY = fromY - aim.y * FULL_DRAG * 0.6;
+    const toX = fromX + aim.x * FULL_DRAG;
+    const toY = fromY - aim.y * FULL_DRAG;
     this.aimGraphics.lineStyle(6, 0xffffff, 0.9);
     this.aimGraphics.lineBetween(fromX, fromY, toX, toY);
     this.aimGraphics.fillStyle(0xffffff, 0.9);
     this.aimGraphics.fillCircle(toX, toY, 8);
+    this.drawLandingPreview({ type: "shoot", cannon: this.cannon, aim });
+  }
+
+  /** 撃ったらどう飛び、どの列に落ちるかを、core の step で計算して見せる（client では推測しない） */
+  private drawLandingPreview(action: Action): void {
+    const result = step(this.state, action);
+    if (!result.ok) return;
+    const shot = result.events.find((event) => event.type === "shot");
+    if (shot?.type !== "shot") return;
+    // 軌道を点線で
+    this.aimGraphics.fillStyle(0xffffff, 0.8);
+    shot.path.forEach((point, i) => {
+      if (i % 3 !== 0) return;
+      const { x, y } = toScreen(point);
+      this.aimGraphics.fillCircle(x, y, 3);
+    });
+    if (shot.landed === null) {
+      this.showPreviewLabel("ステージの外", shot.path.at(-1));
+      return;
+    }
+    const top = groundTopY(this.state.heights[shot.landed] ?? 0);
+    this.aimGraphics.fillStyle(0xf2c94c, 0.55);
+    this.aimGraphics.fillRect(shot.landed * CELL + 2, top - 6, CELL - 4, 6);
+    this.aimGraphics.lineStyle(3, 0xf2c94c, 1);
+    this.aimGraphics.strokeRect(shot.landed * CELL + 2, top - CELL, CELL - 4, CELL);
+  }
+
+  private showPreviewLabel(text: string, at: Point | undefined): void {
+    const point = at === undefined ? { x: GAME_WIDTH / 2, y: 200 } : toScreen(at);
+    this.previewLabel = this.add
+      .text(
+        Phaser.Math.Clamp(point.x, 90, GAME_WIDTH - 90),
+        Phaser.Math.Clamp(point.y, 200, 600),
+        text,
+        {
+          fontFamily: "sans-serif",
+          fontSize: "22px",
+          color: "#ffffff",
+          backgroundColor: "#d6457acc",
+          padding: { x: 8, y: 3 },
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(3);
+  }
+
+  /** 人が操作できるときか */
+  private canAct(): boolean {
+    return (
+      !this.busy &&
+      !this.resultShown &&
+      this.guide === undefined &&
+      this.state.outcome.kind === "ongoing" &&
+      !this.isCpuTurn()
+    );
   }
 
   private onUp(pointer: Phaser.Input.Pointer): void {
     const press = this.press;
     this.press = undefined;
-    this.aimGraphics.clear();
+    this.clearPreview();
     if (press === undefined) return;
     const moved = Math.hypot(pointer.x - press.x, pointer.y - press.y);
     if (press.onDog && moved > TAP_SLOP) {
@@ -549,12 +709,37 @@ export class GameScene extends Phaser.Scene {
     const { outcome } = this.state;
     const turn =
       outcome.kind === "ongoing"
-        ? `${this.state.turnCount} / ${TURN_LIMIT} ターン　${this.playerNames[this.state.turn]}の番`
+        ? `${this.state.turnCount} / ${TURN_LIMIT} ターン`
         : outcome.kind === "draw"
           ? "決着　引き分け"
           : `決着　${this.playerNames[outcome.winner]}の勝ち（${this.playerNames[outcome.winner === 0 ? 1 : 0]}が${LOSE_REASONS[outcome.reason]}）`;
     this.texts.push(this.add.text(GAME_WIDTH / 2, 20, turn, style).setOrigin(0.5, 0));
-    if (outcome.kind === "ongoing" && !this.busy && !this.isCpuTurn()) this.drawCannonButtons();
+    if (outcome.kind === "ongoing") {
+      // 手番を目立たせる。CPU の番には考えていることがわかるようにする
+      const label = this.isCpuTurn() ? "CPU が考え中…" : `${this.playerNames[this.state.turn]}の番`;
+      const banner = this.add
+        .text(GAME_WIDTH / 2, 120, label, {
+          fontFamily: "sans-serif",
+          fontSize: "34px",
+          fontStyle: "bold",
+          color: "#ffffff",
+          backgroundColor: this.state.turn === 0 ? "#c0712fee" : "#5c4437ee",
+          padding: { x: 18, y: 6 },
+        })
+        .setOrigin(0.5, 0);
+      this.texts.push(banner);
+    }
+    // 手番の犬に「引っ張って撃つ」の印を出す
+    const ready = this.canAct();
+    this.dogHint.setVisible(ready);
+    if (ready) {
+      const dog = this.state.dogs[this.state.turn];
+      this.dogHint.setPosition(
+        columnCenterX(dog.column),
+        groundTopY(this.state.heights[dog.column] ?? 0),
+      );
+    }
+    if (this.canAct()) this.drawCannonButtons();
   }
 
   /** 手番のプレイヤーの砲台を選ぶボタン。1門だけなら出さない */

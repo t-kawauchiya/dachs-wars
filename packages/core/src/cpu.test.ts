@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { shoot } from "./ballistics";
 import { chooseAction } from "./cpu";
 import { type Build, newGame, step } from "./game";
-import type { GameState } from "./types";
+import type { Action, GameState } from "./types";
 
 const builds: readonly Build[] = [
   { legs: 4, cannons: ["cheese"] },
@@ -67,4 +68,48 @@ describe("chooseAction", () => {
     chooseAction(state);
     expect(state).toEqual(copy);
   });
+
+  it("最初の状態から、自分の後ろ（相手と反対側）へ餌を撃たない", () => {
+    for (let seed = 0; seed < 12; seed++) {
+      for (const turn of [0, 1] as const) {
+        const state = { ...start(seed), turn };
+        const action = chooseAction(state);
+        if (action?.type !== "shoot") continue;
+        const landed = landedOf(state, action);
+        const mine = state.dogs[turn].column;
+        expect(landed).not.toBeNull();
+        if (turn === 0) expect(landed).toBeGreaterThan(mine);
+        else expect(landed).toBeLessThan(mine);
+      }
+    }
+  });
+
+  it("どの手でも余裕の差が変わらない局面でも、自分の後ろへ撃つ手や、ステージの外へ撃つ手を選ばない", () => {
+    // 40列の平らな地面の両端にいるので、どの餌も相手のにおいの届く所まで飛ばない
+    for (let seed = 0; seed < 12; seed++) {
+      const base = start(seed);
+      const state: GameState = {
+        ...base,
+        heights: Array(40).fill(0),
+        foods: [],
+        turn: 0,
+        dogs: [
+          { ...base.dogs[0], column: 0 },
+          { ...base.dogs[1], column: 39 },
+        ],
+      };
+      const action = chooseAction(state);
+      if (action?.type !== "shoot") continue;
+      expect(landedOf(state, action)).toBeGreaterThan(0);
+    }
+  });
 });
+
+/** 手番のプレイヤーが action（shoot）を撃ったときに、餌が落ちる列 */
+function landedOf(state: GameState, action: Extract<Action, { type: "shoot" }>): number | null {
+  const result = shoot(state, action.cannon, action.aim);
+  if (!result.ok) throw new Error(result.reason);
+  const event = result.events[0];
+  if (event?.type !== "shot") throw new Error("shot がない");
+  return event.landed;
+}

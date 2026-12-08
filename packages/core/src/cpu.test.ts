@@ -84,7 +84,7 @@ describe("chooseAction", () => {
     }
   });
 
-  it("どの手でも余裕の差が変わらない局面でも、自分の後ろへ撃つ手や、ステージの外へ撃つ手を選ばない", () => {
+  it("どの手でも余裕の差が変わらない局面でも、ステージの外へ撃つ手を選ばない", () => {
     // 40列の平らな地面の両端にいるので、どの餌も相手のにおいの届く所まで飛ばない
     for (let seed = 0; seed < 12; seed++) {
       const base = start(seed);
@@ -102,6 +102,26 @@ describe("chooseAction", () => {
       if (action?.type !== "shoot") continue;
       expect(landedOf(state, action)).toBeGreaterThan(0);
     }
+  });
+
+  it("試合の途中でも、余裕の差が同じなら、自分の後ろへ撃つ手を選ばない", () => {
+    // CPU 同士の試合で出た局面（PR #51 のレビュー）。手番の犬は列15、相手は列6、列13にさつまいもがある。
+    // 犬が動いたあとの盤面で比べていたころは、列17（自分の後ろ）へ撃っていた
+    const state: GameState = {
+      heights: [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0],
+      dogs: [
+        { back: 95, fullness: 5, legs: 9, cannons: ["sweetPotato"], column: 6 },
+        { back: 100, fullness: 20, legs: 7, cannons: ["cheese"], column: 15 },
+      ],
+      foods: [{ kind: "sweetPotato", column: 13 }],
+      turn: 1,
+      turnCount: 4,
+      rng: -1938456109,
+      outcome: { kind: "ongoing" },
+    };
+    const action = chooseAction(state);
+    if (action?.type !== "shoot") return;
+    expect(landedOf(state, action)).toBeLessThan(15);
   });
 });
 

@@ -5,7 +5,7 @@ import type { Point } from "@dachs/core";
 import { CELL } from "./layout";
 
 /** この長さ（px）だけ引っ張ると全力（aim の長さ1） */
-export const FULL_DRAG = 200;
+export const FULL_DRAG = 120;
 
 /** -0 を 0 にそろえる（-0 + 0 は 0 になる） */
 function normalizeZero(value: number): number {

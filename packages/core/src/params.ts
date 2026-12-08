@@ -13,10 +13,13 @@ export type FoodParams = {
 };
 
 // 値はすべて仮。大小の順番だけを game-design.md の「食べ物の種類（v1）」に合わせている。
+// 飛距離は、最初の位置（START_COLUMNS）から全力で撃ったときの届き方で決めた（#47）。
+// ジャーキーは相手の最初の位置を越え、チーズは相手をにおいで釣れる近さまで、さつまいもは真ん中の丘を越えて届く。
+// これより短いと、どの食べ物も相手に届かず、試合が動かないままターン上限で終わっていた。
 export const FOODS = {
-  jerky: { range: 14, scent: 2, bite: 1, fullness: 10 },
-  cheese: { range: 10, scent: 5, bite: 3, fullness: 5 },
-  sweetPotato: { range: 6, scent: 3, bite: 2, fullness: 20 },
+  jerky: { range: 17, scent: 2, bite: 1, fullness: 10 },
+  cheese: { range: 13, scent: 5, bite: 3, fullness: 5 },
+  sweetPotato: { range: 12, scent: 3, bite: 2, fullness: 20 },
 } as const satisfies Record<string, FoodParams>;
 
 export type FoodKind = keyof typeof FOODS;

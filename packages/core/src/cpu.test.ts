@@ -104,6 +104,32 @@ describe("chooseAction", () => {
     }
   });
 
+  it("余裕の差が同じなら、相手の犬より自分の犬に近い列へ餌を撃たない", () => {
+    // 40列の平らな地面の両端にいるので、どの餌も相手を釣れず、どの手も余裕の差が変わらない
+    for (let seed = 0; seed < 12; seed++) {
+      const base = newGame(seed, [
+        { legs: 4, cannons: ["jerky"] },
+        { legs: 4, cannons: ["cheese"] },
+      ]);
+      if (!base.ok) throw new Error(base.reason);
+      const state: GameState = {
+        ...base.state,
+        heights: Array(40).fill(0),
+        foods: [],
+        turn: 0,
+        dogs: [
+          { ...base.state.dogs[0], column: 0 },
+          { ...base.state.dogs[1], column: 39 },
+        ],
+      };
+      const action = chooseAction(state);
+      if (action?.type !== "shoot") continue;
+      const landed = landedOf(state, action);
+      expect(landed).not.toBeNull();
+      expect(Math.abs((landed ?? 0) - 39)).toBeLessThan(landed ?? 0);
+    }
+  });
+
   it("試合の途中でも、余裕の差が同じなら、自分の後ろへ撃つ手を選ばない", () => {
     // CPU 同士の試合で出た局面（PR #51 のレビュー）。手番の犬は列15、相手は列6、列13にさつまいもがある。
     // 犬が動いたあとの盤面で比べていたころは、列17（自分の後ろ）へ撃っていた

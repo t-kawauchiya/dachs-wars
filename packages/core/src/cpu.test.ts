@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { shoot } from "./ballistics";
 import { chooseAction } from "./cpu";
 import { type Build, newGame, step } from "./game";
-import type { GameState } from "./types";
+import type { Action, GameState } from "./types";
 
 const builds: readonly Build[] = [
   { legs: 4, cannons: ["cheese"] },
@@ -67,4 +68,94 @@ describe("chooseAction", () => {
     chooseAction(state);
     expect(state).toEqual(copy);
   });
+
+  it("最初の状態から、自分の後ろ（相手と反対側）へ餌を撃たない", () => {
+    for (let seed = 0; seed < 12; seed++) {
+      for (const turn of [0, 1] as const) {
+        const state = { ...start(seed), turn };
+        const action = chooseAction(state);
+        if (action?.type !== "shoot") continue;
+        const landed = landedOf(state, action);
+        const mine = state.dogs[turn].column;
+        expect(landed).not.toBeNull();
+        if (turn === 0) expect(landed).toBeGreaterThan(mine);
+        else expect(landed).toBeLessThan(mine);
+      }
+    }
+  });
+
+  it("どの手でも余裕の差が変わらない局面でも、ステージの外へ撃つ手を選ばない", () => {
+    // 40列の平らな地面の両端にいるので、どの餌も相手のにおいの届く所まで飛ばない
+    for (let seed = 0; seed < 12; seed++) {
+      const base = start(seed);
+      const state: GameState = {
+        ...base,
+        heights: Array(40).fill(0),
+        foods: [],
+        turn: 0,
+        dogs: [
+          { ...base.dogs[0], column: 0 },
+          { ...base.dogs[1], column: 39 },
+        ],
+      };
+      const action = chooseAction(state);
+      if (action?.type !== "shoot") continue;
+      expect(landedOf(state, action)).toBeGreaterThan(0);
+    }
+  });
+
+  it("余裕の差が同じなら、相手の犬より自分の犬に近い列へ餌を撃たない", () => {
+    // 40列の平らな地面の両端にいるので、どの餌も相手を釣れず、どの手も余裕の差が変わらない
+    for (let seed = 0; seed < 12; seed++) {
+      const base = newGame(seed, [
+        { legs: 4, cannons: ["jerky"] },
+        { legs: 4, cannons: ["cheese"] },
+      ]);
+      if (!base.ok) throw new Error(base.reason);
+      const state: GameState = {
+        ...base.state,
+        heights: Array(40).fill(0),
+        foods: [],
+        turn: 0,
+        dogs: [
+          { ...base.state.dogs[0], column: 0 },
+          { ...base.state.dogs[1], column: 39 },
+        ],
+      };
+      const action = chooseAction(state);
+      if (action?.type !== "shoot") continue;
+      const landed = landedOf(state, action);
+      expect(landed).not.toBeNull();
+      expect(Math.abs((landed ?? 0) - 39)).toBeLessThan(landed ?? 0);
+    }
+  });
+
+  it("試合の途中でも、余裕の差が同じなら、自分の後ろへ撃つ手を選ばない", () => {
+    // CPU 同士の試合で出た局面（PR #51 のレビュー）。手番の犬は列15、相手は列6、列13にさつまいもがある。
+    // 犬が動いたあとの盤面で比べていたころは、列17（自分の後ろ）へ撃っていた
+    const state: GameState = {
+      heights: [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0],
+      dogs: [
+        { back: 95, fullness: 5, legs: 9, cannons: ["sweetPotato"], column: 6 },
+        { back: 100, fullness: 20, legs: 7, cannons: ["cheese"], column: 15 },
+      ],
+      foods: [{ kind: "sweetPotato", column: 13 }],
+      turn: 1,
+      turnCount: 4,
+      rng: -1938456109,
+      outcome: { kind: "ongoing" },
+    };
+    const action = chooseAction(state);
+    if (action?.type !== "shoot") return;
+    expect(landedOf(state, action)).toBeLessThan(15);
+  });
 });
+
+/** 手番のプレイヤーが action（shoot）を撃ったときに、餌が落ちる列 */
+function landedOf(state: GameState, action: Extract<Action, { type: "shoot" }>): number | null {
+  const result = shoot(state, action.cannon, action.aim);
+  if (!result.ok) throw new Error(result.reason);
+  const event = result.events[0];
+  if (event?.type !== "shot") throw new Error("shot がない");
+  return event.landed;
+}
